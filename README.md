@@ -139,7 +139,7 @@ Toda função dos arquivos da BMW é classificada (`src/core/api/safety.ts`) e a
 | Resets | `ADAPT_*_LOESCHEN`, `RESET_ADAPTION` | bloqueado até "Unlock tests & resets" |
 | Escrita permanente | codificação, EEPROM/flash, sincronização EWS (`MEHRFACHSTARTWERTABGLEICH`, `STEUERN_SYNC_MODE`), `*_PROGRAMMIEREN`, `*_SCHREIBEN` | sempre bloqueado e escondido |
 
-**Única exceção, controlada:** a curva do ponteiro de temperatura do painel (tela **Coding**, `src/core/coding/`). Ela não usa os jobs da BMW (esses continuam bloqueados): fala direto com o serviço de memória do painel (KOMBI46/KOMBI46R, endereço 0x80), e só grava os bytes da curva encontrada, depois de ler o EEPROM inteiro e salvar o backup, conferindo de novo antes de gravar e relendo cada palavra depois. A curva original pode ser restaurada a qualquer momento (desta sessão ou de um arquivo de backup).
+**Exceções controladas (só no painel):** a curva do ponteiro de temperatura (tela **Gauge curve**) e as opções do painel (tela **Car options**: unidade de consumo, km/milhas, relógio 12/24 h, °C/°F, idioma, avisos sonoros), em `src/core/coding/`. Elas não usam os jobs da BMW (esses continuam bloqueados): falam direto com o serviço de memória do painel (KOMBI46/KOMBI46R, endereço 0x80), e só gravam os bytes da curva ou das opções, mais o byte de checksum da codificação quando a mudança cai na faixa protegida, depois de ler o EEPROM inteiro e salvar o backup, conferindo de novo antes de gravar e relendo cada palavra depois. O original pode ser restaurado a qualquer momento (desta sessão ou de um arquivo de backup).
 
 **Sessão remota:** quem está no carro decide o acesso (somente leitura ou leitura + testes). Apagar erros e cada teste pedem aprovação no computador do carro; escrita (inclusive a curva do ponteiro) nunca passa pela sessão remota.
 
@@ -150,6 +150,15 @@ Funções desconhecidas são tratadas como escrita (bloqueadas). Além do nome, 
 - **Vehicle:** lê a ordem de fábrica (FA) do painel (`C_FA_LESEN`): data de produção, código de tipo, cor (nome para as cores comuns), estofamento e códigos de opcionais (descrição para os opcionais comuns do E46). Compara o chassi gravado no painel, EWS, LCM, DME e câmbio, e a quilometragem do painel com a gravada na última programação da DME/câmbio (`src/core/api/vehicle.ts`). As leituras de km do painel (`AIF_GWSZ_LESEN` etc.) foram liberadas como leitura em `safety.ts`; as gravações de km continuam bloqueadas.
 - **Guided checks** (`src/core/api/checks.ts`, tela `src/web/checksPage.ts`): termostato e aquecimento (temperatura do motor e saída do radiador desde a partida fria), nível do óleo do câmbio 5HP19 (janela de 30–50 °C), VANOS alvo × real (admissão e escape), sondas lambda pré-catalisador (oscilação e correção de mistura) e falhas de ignição por cilindro (irregularidade e contador). Só leitura; o "misfire check" da DME é opcional e exige "Unlock tests & resets". Escritas para MS43 e GS8.60.4.
 - Menu lateral em seções: Car (Overview, Vehicle, Faults), Data (Live Data, Data Logger), Workshop (Guided checks, Service, Tests & Functions, Coding), More (Garage, Library, Log). O relatório em texto ficou no botão "Save report" da Overview.
+
+## Opções do painel (Car options)
+
+Menu Coding > **Car options**: abas por módulo no topo (Instrument cluster; Lights (LCM) e Body (ZKE) ainda em mapeamento). Lê o painel (backup do EEPROM inteiro), mostra o valor atual de cada opção e troca com um clique: consumo L/100 km · km/L · mpg UK · mpg US, distância/velocidade km ou milhas, relógio 24/12 h, temperatura externa °C/°F, idioma, aviso do cinto, da chave e das luzes. Depois de gravar, "Restart cluster".
+
+- Endereços e máscaras (`src/core/coding/clusterOptions.ts`) tirados dos dados de codificação do painel no NCS Expert (KMB_E46.C03–C08) e conferidos por teste para cada índice de codificação (`NCS_DIR`). Nenhum arquivo da BMW vai no app: só byte, bit e valor.
+- KOMBI46 (índices 03–06): opções nos bytes 0x48–0x4C; checksum = XOR dos bytes 0x040–0x1FF, guardado no byte 0x03F. KOMBI46R (07–08): bytes 0x71–0x77; checksum = XOR de 0x070–0x16D no byte 0x16E (job `C_CHECKSUM` do `C_KMB46`).
+- Só oferece mudança se o índice de codificação for conhecido e o checksum lido bater com o calculado; senão a tela fica só leitura.
+- A curva do ponteiro do KOMBI46 (byte 0x0F0) está dentro da faixa do checksum: desde a v1.13 a gravação da curva também atualiza o checksum (se ele batia na leitura), como o NCS faz depois de codificar.
 
 ## Ponteiro de temperatura (Coding)
 

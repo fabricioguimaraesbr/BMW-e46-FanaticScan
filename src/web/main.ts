@@ -24,6 +24,7 @@ import { loggerRunning, renderLogger, resetLogger, stopLogger } from './loggerPa
 import { renderService, resetService } from './servicePage';
 import { renderCoding, resetCoding } from './codingPage';
 import { renderCooling } from './coolingPage';
+import { renderOptions, resetOptions } from './optionsPage';
 import { renderVehicle, resetVehicle } from './vehiclePage';
 import { renderChecks, resetChecks, stopChecks } from './checksPage';
 import { renderLibrary } from './libraryPage';
@@ -57,7 +58,7 @@ import { confirmDialog, download, h, nodes, stamp, store } from './dom';
 
 // ------------------------------------------------------------------ state
 /** Sections of the side menu. Module pages (faults, live, functions) show the module tabs on top. */
-type Page = 'telemetry' | 'eco' | 'ai' | 'overview' | 'vehicle' | 'faults' | 'live' | 'functions' | 'checks' | 'service' | 'coding' | 'cooling' | 'logger' | 'garage' | 'library' | 'log';
+type Page = 'telemetry' | 'eco' | 'ai' | 'overview' | 'vehicle' | 'faults' | 'live' | 'functions' | 'checks' | 'service' | 'coding' | 'options' | 'cooling' | 'logger' | 'garage' | 'library' | 'log';
 const MODULE_PAGES: Page[] = ['faults', 'live', 'functions'];
 interface ModState {
   scan?: ScanEntry;
@@ -347,6 +348,7 @@ async function disconnect() {
   S.share?.stop();
   S.share = null;
   resetCoding();
+  resetOptions();
   resetVehicle();
   resetChecks();
   if (S.remote) {
@@ -1130,14 +1132,14 @@ const ICONS: Record<string, string> = {
   thermo: 'M12 3a2 2 0 0 0-2 2v9a4 4 0 1 0 4 0V5a2 2 0 0 0-2-2zM12 10v6', garage: 'M3 7h6l2 2h10v10H3z',
   book: 'M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z',
   remote: 'M8 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6M16 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6M2 20c0-3 3-5 6-5s6 2 6 5M14 15c3 0 8 1 8 5',
-  log: 'M4 5h16v14H4zM7 10l3 2-3 2M12 15h5', search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M21 21l-5-5', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  log: 'M4 5h16v14H4zM7 10l3 2-3 2M12 15h5', sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M21 21l-5-5', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
 };
 const NAV: NavGroup[] = [
   { id: 'car', title: 'Car', color: '#4290f6', items: [{ page: 'overview', label: 'Overview', icon: 'home', keys: 'modules battery mileage' }, { page: 'vehicle', label: 'Vehicle', icon: 'id', keys: 'vin dme engine gearbox model options paint' }, { page: 'faults', label: 'Faults', icon: 'alert', keys: 'errors dtc codes clear' }] },
   { id: 'road', title: 'On the road', color: '#ffa033', items: [{ page: 'telemetry', label: 'Telemetry', icon: 'road', keys: 'dash head unit gauges cluster' }, { page: 'eco', label: 'ECO', icon: 'eco', keys: 'fuel economy consumption km/l cut' }, { page: 'ai', label: 'AI Diagnosis', icon: 'ai', badge: 'new', keys: 'ai claude chatgpt analyse analyze record export problem diagnosis test drive' }] },
   { id: 'data', title: 'Data', color: '#2fd3c0', items: [{ page: 'live', label: 'Live Data', icon: 'live', keys: 'values sensors' }, { page: 'logger', label: 'Data Logger', icon: 'rec', keys: 'record csv log' }] },
   { id: 'shop', title: 'Workshop', color: '#b36bff', items: [{ page: 'checks', label: 'Guided checks', icon: 'check', keys: 'thermostat vanos o2 lambda misfire' }, { page: 'service', label: 'Service', icon: 'wrench', keys: 'oil inspection reset' }, { page: 'functions', label: 'Tests & Functions', icon: 'zap', keys: 'actuator jobs' }] },
-  { id: 'coding', title: 'Coding', color: '#e22619', note: 'writes, with backup', items: [{ page: 'coding', label: 'Gauge curve', icon: 'needle', lock: true, keys: 'cluster temperature needle buffer kombi' }, { page: 'cooling', label: 'Engine cooling', icon: 'thermo', lock: true, keys: 'thermostat map dme calibration' }] },
+  { id: 'coding', title: 'Coding', color: '#e22619', note: 'writes, with backup', items: [{ page: 'options', label: 'Car options', icon: 'sliders', lock: true, badge: 'new', keys: 'units km/l l/100km mpg miles clock 12h 24h fahrenheit language chime gong seat belt pa soft ncs cluster lcm zke' }, { page: 'coding', label: 'Gauge curve', icon: 'needle', lock: true, keys: 'cluster temperature needle buffer kombi' }, { page: 'cooling', label: 'Engine cooling', icon: 'thermo', lock: true, keys: 'thermostat map dme calibration' }] },
   { id: 'more', title: 'More', color: '#9aa1aa', items: [{ page: 'garage', label: 'Garage', icon: 'garage', keys: 'saved cars reports' }, { page: 'library', label: 'Library', icon: 'book', keys: 'guides diagrams help' }, { action: () => openRemote(), label: 'Remote session', icon: 'remote', keys: 'share friend' }, { page: 'log', label: 'Log', icon: 'log', keys: 'messages bug' }] },
 ];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1252,6 +1254,7 @@ function renderMain() {
   if (S.page === 'overview') return put(renderOverview());
   if (S.page === 'service') return put(renderService(ctx));
   if (S.page === 'coding') return put(renderCoding(ctx));
+  if (S.page === 'options') return put(renderOptions(ctx));
   if (S.page === 'cooling') return put(renderCooling(ctx, () => ctx.rerender()));
   if (S.page === 'library') return put(renderLibrary(ctx));
   if (S.page === 'logger') return put(renderLogger(ctx));

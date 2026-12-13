@@ -1284,3 +1284,22 @@ svg.ck-chart .band-mid { fill: rgba(255, 255, 255, 0.05); }
 .ai-toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 10px 16px; border-radius: 8px; background: #1d2229; border: 1px solid #4290f6; color: #fff; font-size: 14px; box-shadow: 0 6px 20px #0008; z-index: 50; }
 @media (max-width: 1100px) { .ai-body { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .ai-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Car options (Coding): one card per setting, a segmented choice, changes marked */
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.op-card { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.op-card.chg { border-color: var(--amber); box-shadow: inset 3px 0 0 var(--amber); }
+.op-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.op-head b { font: 700 15px var(--cond); letter-spacing: 0.06em; text-transform: uppercase; }
+.op-now { color: var(--muted); font-size: 13px; }
+.op-now strong { color: var(--amber); font-weight: 600; }
+.op-help { color: var(--muted); font-size: 13px; margin: 0; }
+.op-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.op-val { border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); border-radius: var(--r-s); padding: 7px 12px; cursor: pointer; font: 600 13.5px var(--sans); }
+.op-val:hover:not(:disabled) { border-color: var(--m-light); }
+.op-val.on { border-color: var(--m-light); background: linear-gradient(180deg, rgba(66, 144, 246, 0.22), var(--panel-2)); box-shadow: inset 0 -3px 0 var(--m-light); }
+.op-val:disabled { opacity: 0.55; cursor: default; }
+.op-list { margin: 6px 0 12px 18px; padding: 0; }
+.op-list li { margin: 3px 0; }
+.op-soon { margin-left: 6px; font: 600 10px var(--cond); letter-spacing: 0.08em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 3px; padding: 0 4px; }
+.cd-step .row + .note { margin-top: 10px; }

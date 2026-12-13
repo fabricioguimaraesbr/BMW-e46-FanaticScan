@@ -6,6 +6,7 @@ import { DiagSession } from '../src/core/api/DiagSession';
 import { HybridSession } from '../src/core/api/HybridSession';
 import { E46_MODULES } from '../src/core/api/modules';
 import { ClusterEeprom, clusterKind, hasDs2Link } from '../src/core/coding/clusterEeprom';
+import { LAYOUTS, layoutFor, withChecksum } from '../src/core/coding/clusterOptions';
 import { PRESETS, applyCurve, bufferRange, checkCurve, encodeCurve, findCurve, needleAngle, presetsFor } from '../src/core/coding/gaugeCurve';
 import { NativeSession } from '../src/core/native/NativeSession';
 import { Kombi46, createE46 } from '../src/core/sim/e46';
@@ -83,12 +84,14 @@ describe('cluster EEPROM on the simulated car', () => {
     const rev1 = presetsFor('pairs').find((p) => p.id === 'rev1')!.points;
     const before = kombi.eeprom.slice();
     const r = await e.writeCurve(rev1);
-    // only the changed words of the curve: 32→41 (word 79), 4B→5A (7A), 73→64 (7B), 7C→6E (7C), 7D→73 (7D)
-    expect(r.words).toEqual([0x79, 0x7a, 0x7b, 0x7c, 0x7d]);
-    expect(kombi.writes).toBe(5);
+    // only the changed words of the curve: 32→41 (word 79), 4B→5A (7A), 73→64 (7B), 7C→6E (7C), 7D→73 (7D), and the
+    // coding checksum (byte 3F, word 1F): the early curve lies inside the checksummed range
+    expect(r.words).toEqual([0x1f, 0x79, 0x7a, 0x7b, 0x7c, 0x7d]);
+    expect(kombi.writes).toBe(6);
+    expect(layoutFor('kombi46', { ID_COD_INDEX: '04' }, kombi.eeprom).ok).toBe(true);
     expect(Array.from(kombi.eeprom.subarray(0xf0, 0x100))).toEqual(hex('0F 00 41 1F 5A 5A 64 5A 6E 94 73 A4 06 0E 1E 0F'));
-    for (let i = 0; i < before.length; i++) if (i < 0xf0 || i >= 0xfc) expect(kombi.eeprom[i]).toBe(before[i]);
-    expect(applyCurve(before, curve, rev1)).toEqual(kombi.eeprom);
+    for (let i = 0; i < before.length; i++) if ((i < 0xf0 || i >= 0xfc) && i !== 0x3f) expect(kombi.eeprom[i]).toBe(before[i]);
+    expect(withChecksum(applyCurve(before, curve, rev1), LAYOUTS[0])).toEqual(kombi.eeprom);
     expect(await e.coolant()).toBeTypeOf('number');
     expect(await e.restart()).toBe(true);
     // restore the original curve from the backup

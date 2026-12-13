@@ -274,16 +274,38 @@ export const SIM_FA = 'E46_#0301*AV31%0354&N6SW$205$210$249$302$401$423$428$441$
  * fault memory, the coolant temperature it gets over CAN, and an EEPROM with the coolant gauge curve where the real
  * clusters keep it, answering the DS2 memory read (06 03) and write (07 03) services.
  */
+const xorRange = (b: Uint8Array, from: number, to: number) => {
+  let x = 0;
+  for (let i = from; i <= to; i++) x ^= b[i];
+  return x;
+};
+
 export class Kombi46 extends DtcEcu {
   readonly eeprom: Uint8Array;
   writes = 0;
   constructor(readonly drive: DriveCycle, readonly kind: 'kombi46' | 'kombi46r' = 'kombi46') {
-    super(0x80, kind === 'kombi46' ? 'KOMBI46' : 'KOMBI46R', [0xa0, 0x06, 0x91, 0x13, 0x42, 0x30, 0x04, kind === 'kombi46' ? 0x53 : 0x64, 0x10, 0x20, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, ...new Array(20).fill(0)], []);
+    super(0x80, kind === 'kombi46' ? 'KOMBI46' : 'KOMBI46R', [0xa0, 0x06, 0x91, 0x13, 0x42, 0x30, kind === 'kombi46' ? 0x04 : 0x08, kind === 'kombi46' ? 0x53 : 0x64, 0x10, 0x20, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, ...new Array(20).fill(0)], []);
     this.eeprom = new Uint8Array(kind === 'kombi46' ? 0x200 : 0x800);
     // filler that never looks like a curve
     for (let i = 0; i < this.eeprom.length; i++) this.eeprom[i] = (i * 37 + 11) & 0xff;
     if (kind === 'kombi46') this.eeprom.set([0x0f, 0x00, 0x32, 0x1f, 0x4b, 0x5a, 0x73, 0x5a, 0x7c, 0x94, 0x7d, 0xa4, 0x06, 0x0e, 0x1e, 0x0f], 0xf0);
     else this.eeprom.set([0x06, 0x0f, 0x32, 0x4b, 0x73, 0x7d, 0x8f, 0x00, 0x10, 0x2d, 0x2d, 0x4f, 0x54], 0x34d);
+    // coding options as a European car leaves the factory (L/100 km, km, 24 h, °C, English, chimes on) and the coding
+    // checksum (XOR of the coded range) like C_CHECKSUM writes it (see clusterOptions.ts)
+    const e = this.eeprom;
+    if (kind === 'kombi46') {
+      e[0x48] = (e[0x48] & 0xf0) | 0x01;
+      e[0x49] = 0x00;
+      e[0x4b] = (e[0x4b] & 0xf6) | 0x09;
+      e[0x4c] &= ~0x40;
+      e[0x3f] = xorRange(e, 0x40, 0x1ff);
+    } else {
+      e[0x71] = 0x00;
+      e[0x72] = (e[0x72] & 0x70) | 0x01;
+      e[0x73] &= ~0x20;
+      e[0x77] &= ~0x02;
+      e[0x16e] = xorRange(e, 0x70, 0x16d);
+    }
   }
   protected status(d: Uint8Array): number[] {
     const words = this.eeprom.length / 2;

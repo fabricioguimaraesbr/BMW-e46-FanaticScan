@@ -1,7 +1,10 @@
-// Instrument cluster (KOMBI46 / KOMBI46R, DS2 address 0x80) EEPROM access for the coolant gauge curve.
+// Instrument cluster (KOMBI46 / KOMBI46R, DS2 address 0x80) EEPROM access for the coolant gauge curve and the cluster
+// options (units, language, chimes; clusterOptions.ts).
 //
-// THE ONE CONTROLLED EXCEPTION TO "PERMANENT WRITES ARE BLOCKED" (see safety.ts and CLAUDE.md):
-//   - only the instrument cluster, only the bytes of the coolant gauge curve found by gaugeCurve.findCurve;
+// THE CONTROLLED EXCEPTIONS TO "PERMANENT WRITES ARE BLOCKED" (see safety.ts and CLAUDE.md):
+//   - only the instrument cluster; only the bytes of the coolant gauge curve found by gaugeCurve.findCurve, or only the
+//     bytes of the cluster options, plus the coding checksum byte when the change falls inside the checksummed range
+//     and the checksum matched when the cluster was read;
 //   - only after a full EEPROM backup was read in this session (the write compares against it);
 //   - right before writing, the curve's words are read again and must still match the backup;
 //   - one word per telegram, only the words that change, and every word is read back and compared.
@@ -12,6 +15,7 @@
 //   reset  80 04 12                       → software reset of the cluster (it flashes and beeps, then uses the new curve)
 
 import { CurvePoint, GaugeCurve, applyCurve, checkCurve, findCurve } from './gaugeCurve';
+import { CodingLayout, LAYOUTS, calcChecksum, writableBytes, withChecksum } from './clusterOptions';
 
 export const CLUSTER_ADDRESS = 0x80;
 
@@ -124,6 +128,29 @@ export class ClusterEeprom {
     return this.writeRegion(curve, applyCurve(b.image, curve, points), onStep);
   }
 
+  /** Coding layout whose checksum covers these bytes and matched in the backup (else null: checksum left alone). */
+  private checksumFor(from: number, length: number): CodingLayout | null {
+    const b = this.backup!;
+    const l = LAYOUTS.find((x) => x.kind === this.kind);
+    if (!l || b.image.length <= l.checksum.to) return null;
+    if (from + length - 1 < l.checksum.from || from > l.checksum.to) return null;
+    return calcChecksum(b.image, l.checksum) === b.image[l.checksum.at] ? l : null;
+  }
+
+  /**
+   * Writes cluster options. `target` is the backup image with only option bytes and the coding checksum changed
+   * (clusterOptions.applyOptions); anything else is refused before the first byte is sent.
+   */
+  async writeOptions(layout: CodingLayout, target: Uint8Array, onStep?: (text: string) => void): Promise<WriteReport> {
+    const b = this.backup;
+    if (!b) throw new CodingError('Read the cluster EEPROM (backup) first.');
+    if (layout.kind !== this.kind || target.length !== b.image.length) throw new CodingError('Internal check failed: wrong cluster layout. Nothing was written.');
+    if (calcChecksum(b.image, layout.checksum) !== b.image[layout.checksum.at]) throw new CodingError('The coding checksum of this cluster does not match: nothing is written.');
+    if (calcChecksum(target, layout.checksum) !== target[layout.checksum.at]) throw new CodingError('Internal check failed: the new checksum is wrong. Nothing was written.');
+    const allowed = writableBytes(layout);
+    return this.writeBytes(target, (i) => allowed.has(i), [...allowed].map((i) => i >> 1), onStep, 'the cluster options');
+  }
+
   /** Puts the curve of a backup image (this session's or a saved file) back. Only the curve bytes are written. */
   async restoreCurve(file: Uint8Array, onStep?: (text: string) => void): Promise<WriteReport> {
     const b = this.backup;
@@ -139,28 +166,47 @@ export class ClusterEeprom {
   }
 
   private async writeRegion(curve: GaugeCurve, target: Uint8Array, onStep?: (text: string) => void): Promise<WriteReport> {
-    const b = this.backup!;
-    // never touch anything outside the curve
-    for (let i = 0; i < target.length; i++)
-      if (target[i] !== b.image[i] && (i < curve.offset || i >= curve.offset + curve.length)) throw new CodingError('Internal check failed: the change reaches outside the gauge curve. Nothing was written.');
+    // the early cluster's curve lies inside the coding checksum range: keep the checksum right, as NCS does after coding
+    const cs = this.checksumFor(curve.offset, curve.length);
+    const t = cs ? withChecksum(target, cs) : target;
+    const inCurve = (i: number) => i >= curve.offset && i < curve.offset + curve.length;
     const words = ClusterEeprom.wordsOf(curve.offset, curve.length);
-    const first = words[0];
+    if (cs) words.push(cs.checksum.at >> 1);
+    return this.writeBytes(t, (i) => inCurve(i) || (!!cs && i === cs.checksum.at), words, onStep, 'the gauge curve');
+  }
+
+  /**
+   * Writes the words of `words` that differ between the backup and `target`. Every changed byte must pass `allowed`;
+   * the words are compared with the cluster first, written one per telegram and read back.
+   */
+  private async writeBytes(target: Uint8Array, allowed: (i: number) => boolean, words: number[], onStep: ((text: string) => void) | undefined, what: string): Promise<WriteReport> {
+    const b = this.backup!;
+    for (let i = 0; i < target.length; i++)
+      if (target[i] !== b.image[i] && (!allowed(i) || !words.includes(i >> 1))) throw new CodingError(`Internal check failed: the change reaches outside ${what}. Nothing was written.`);
+    const list = [...new Set(words)].sort((x, y) => x - y);
     // the cluster must still hold exactly what the backup says (no other tool wrote in between, same cluster)
     onStep?.('Checking the cluster against the backup');
-    const now = await this.readWords(first, words.length);
-    if (!now.every((x, k) => x === b.image[first * 2 + k])) throw new CodingError('The cluster no longer matches the backup read before. Read the EEPROM again. Nothing was written.');
-    const changed = words.filter((w) => target[w * 2] !== b.image[w * 2] || target[w * 2 + 1] !== b.image[w * 2 + 1]);
+    for (const run of runs(list)) {
+      const now = await this.readWords(run[0], run.length);
+      if (!now.every((x, k) => x === b.image[run[0] * 2 + k])) throw new CodingError('The cluster no longer matches the backup read before. Read the EEPROM again. Nothing was written.');
+    }
+    const changed = list.filter((w) => target[w * 2] !== b.image[w * 2] || target[w * 2 + 1] !== b.image[w * 2 + 1]);
     for (const w of changed) {
       onStep?.(`Writing word ${w.toString(16).toUpperCase().padStart(3, '0')}`);
       await this.writeWord(w, target[w * 2], target[w * 2 + 1]);
     }
     onStep?.('Reading back');
-    const verified = await this.readWords(first, words.length);
-    const ok = verified.every((x, k) => x === target[first * 2 + k]);
-    // keep the backup image in step with the cluster for the next change (the original stays in the saved file)
-    b.image.set(verified, first * 2);
+    let ok = true;
+    const verified: number[] = [];
+    for (const run of runs(list)) {
+      const got = await this.readWords(run[0], run.length);
+      if (!got.every((x, k) => x === target[run[0] * 2 + k])) ok = false;
+      // keep the backup image in step with the cluster for the next change (the original stays in the saved file)
+      b.image.set(got, run[0] * 2);
+      verified.push(...got);
+    }
     if (!ok) throw new CodingError('Read-back does not match what was written. Restore the backup and check the cable and battery voltage.');
-    return { words: changed, verified };
+    return { words: changed, verified: Uint8Array.from(verified) };
   }
 
   private async writeWord(word: number, b0: number, b1: number) {
@@ -185,6 +231,17 @@ export class ClusterEeprom {
     const r = await this.link.ds2Raw(CLUSTER_ADDRESS, [0x06, 0x0a, 0x00, 0x00, 0x99, 0x01], 800);
     return r && r.length >= 5 && r[2] === 0xa0 ? Math.trunc((r[3] * 75) / 100) - 48 : null;
   }
+}
+
+/** Consecutive word addresses grouped into reads of at most 16 words. */
+function runs(words: number[]): number[][] {
+  const out: number[][] = [];
+  for (const w of words) {
+    const last = out[out.length - 1];
+    if (last && w === last[last.length - 1] + 1 && last.length < 16) last.push(w);
+    else out.push([w]);
+  }
+  return out;
 }
 
 /** File name of a backup: e46-kombi46-eeprom-2026-10-29-2130.bin */

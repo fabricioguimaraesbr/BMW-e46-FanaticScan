@@ -12,10 +12,10 @@ import { isNativeApp } from './nativeApp';
 import { deepObdState } from '../core/transport/DeepObdChannel';
 
 /** No cluster writes in the app or over Bluetooth (a dropped link in the middle of a write). */
-const noWrite = () => isNativeApp() || deepObdState.connected;
+export const noWrite = () => isNativeApp() || deepObdState.connected;
 
 /** In the Android app the backup is saved asynchronously and cannot be confirmed before writing: write from a computer. */
-const NATIVE_NO_WRITE = 'Writing the cluster is only done from the computer with the cable (Chrome or Edge on Mac/Windows), where the backup file is confirmed before writing and the link cannot drop like Bluetooth. Here you can read the cluster and save the backup.';
+export const NATIVE_NO_WRITE = 'Writing the cluster is only done from the computer with the cable (Chrome or Edge on Mac/Windows), where the backup file is confirmed before writing and the link cannot drop like Bluetooth. Here you can read the cluster and save the backup.';
 
 const C = {
   eeprom: null as ClusterEeprom | null,
@@ -44,6 +44,15 @@ function cluster(ctx: PageCtx) {
   const m = ctx.found().find((x) => x.def.address === 0x80);
   return m?.scan ? { m, kind: clusterKind(m.scan.variant, m.scan.ident) } : null;
 }
+
+export function saveBackupFile(b: Backup) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([b.original as BlobPart], { type: 'application/octet-stream' })), download: backupFileName(b) });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/** The cluster EEPROM read in this session on the Gauge curve screen (reused by Car options). */
+export const sharedCluster = () => (C.eeprom?.lastBackup ? { eeprom: C.eeprom, owner: C.owner, saved: C.backupSaved } : null);
 
 function saveBackup(b: Backup) {
   const a = h('a', { href: URL.createObjectURL(new Blob([b.original as BlobPart], { type: 'application/octet-stream' })), download: backupFileName(b) });
@@ -89,7 +98,7 @@ async function readEeprom(ctx: PageCtx) {
 }
 
 /** Write confirmation: every condition has to be ticked. */
-function confirmWrite(title: string, lines: string[]): Promise<boolean> {
+export function confirmWrite(title: string, lines: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     const conds = [
       'Engine off, ignition in position 2 (key on).',
@@ -137,8 +146,9 @@ async function doWrite(ctx: PageCtx, kind: 'curve' | 'original' | 'file', file?:
     `Cluster ${e.kind.toUpperCase()}, bytes ${hex(C.curve.offset >> 8)}${hex(C.curve.offset & 0xff)}–${(C.curve.offset + C.curve.length - 1).toString(16).toUpperCase().padStart(4, '0')} only.`,
     `Now: ${now.map(hex).join(' ')}`,
     `New: ${next.map(hex).join(' ')}`,
+    e.kind === 'kombi46' ? 'If the coding checksum of the cluster was right when read (byte 03F), it is recalculated too, as NCS does after coding.' : '',
     'Each word is written, read back and compared. Nothing else in the cluster is touched.',
-  ]);
+  ].filter(Boolean));
   if (!ok) return;
   ctx.stopLive();
   C.busy = 'write';
