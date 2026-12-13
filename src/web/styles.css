@@ -795,15 +795,33 @@ dialog.rm-dlg { max-width: 560px; width: calc(100vw - 32px); }
 }
 .led.live { background: var(--green); box-shadow: 0 0 10px rgba(65, 211, 138, 0.5); animation: pulse 1.4s ease-in-out infinite; }
 .lv-status .led.live { background: var(--amber); box-shadow: 0 0 10px var(--amber-glow); }
-.setup { max-width: 1000px; }
-.start { grid-template-columns: repeat(6, 1fr); }
-.start-card { grid-column: span 3; }
-.start-card.mini { grid-column: span 2; padding: 20px 22px; }
-.start-card.mini h2 { font-size: 18px; }
+.setup { max-width: 1080px; }
+/* start screen: two rows of equal cards (3 ways to connect, 4 things to do without the car); same structure in every
+   card (icon + title, short text, buttons pinned to the bottom) so heights and buttons line up */
+.start-label { margin: 0 0 12px; font: 700 12px var(--cond); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.start { gap: 18px; align-items: stretch; }
+.start-main { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 30px; }
+.start-tools { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.start-card, .start-card.mini { grid-column: auto; min-height: 250px; }
+.start-card.mini { min-height: 200px; padding: 20px 22px 22px; }
+.start-head { display: flex; align-items: center; gap: 12px; }
+.start-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--m-light); background: rgba(66, 144, 246, 0.12); border: 1px solid rgba(66, 144, 246, 0.28); }
+.start-card.mini .start-ic { width: 36px; height: 36px; border-radius: 10px; }
+.start-card .start-head h2 { font-size: 20px; }
+.start-card .start-head h2::before { display: none; }
+.start-card.mini .start-head h2 { font-size: 17px; }
+.start-card p { flex: none; }
 .start-card.mini p { font-size: 13.5px; }
-@media (max-width: 900px) {
-  .start { grid-template-columns: 1fr; }
-  .start-card, .start-card.mini { grid-column: auto; }
+.start-actions { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-self: stretch; }
+.start-card .start-actions .btn { margin-top: 0; }
+.start-card .start-actions .btn { width: 100%; justify-content: center; }
+@media (max-width: 1000px) {
+  .start-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .start-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .start-main, .start-tools { grid-template-columns: 1fr; }
+  .start-card, .start-card.mini { min-height: 0; }
 }
 @media (max-width: 860px) {
   .cd-edit { grid-template-columns: minmax(0, 1fr); }
@@ -1303,3 +1321,5 @@ svg.ck-chart .band-mid { fill: rgba(255, 255, 255, 0.05); }
 .op-list li { margin: 3px 0; }
 .op-soon { margin-left: 6px; font: 600 10px var(--cond); letter-spacing: 0.08em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 3px; padding: 0 4px; }
 .cd-step .row + .note { margin-top: 10px; }
+.start-actions:has(> :nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.start-actions:has(> :nth-child(3)) .btn { width: 100%; justify-content: center; padding: 0 10px; }
